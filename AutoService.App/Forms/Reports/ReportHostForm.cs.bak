@@ -1,0 +1,241 @@
+﻿using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using MaterialSkin.Controls;
+
+namespace AutoService.App.Forms.Reports
+{
+    /// <summary>
+    /// Хост отчётов (только чтение): каждая вкладка показывает представление из схемы rpt
+    /// и умеет экспортировать текущую таблицу в CSV.
+    /// Вкладки:
+    ///  - Выручка (rpt."vw_Sales")
+    ///  - Закупки (rpt."vw_Purchases")
+    ///  - Дебиторка (rpt."vw_AR_Aging")
+    ///  - Кредиторка (rpt."vw_AP_Aging")
+    ///  - Наряды (rpt."vw_WO_Summary")
+    /// </summary>
+    public sealed class ReportHostForm : MaterialForm
+    {
+        private readonly SessionContext _session;
+
+        // ---- UI ----
+        private readonly MaterialTabControl _tabs = new() { Dock = DockStyle.Fill };
+        private readonly TabPage _tabSales  = new() { Text = "Выручка" };
+        private readonly TabPage _tabPurch  = new() { Text = "Закупки" };
+        private readonly TabPage _tabAR     = new() { Text = "Дебиторка" };
+        private readonly TabPage _tabAP     = new() { Text = "Кредиторка" };
+        private readonly TabPage _tabWO     = new() { Text = "Наряды" };
+
+        // Гриды и панели команд
+        private GridBlock _sales, _purch, _ar, _ap, _wo;
+
+        public ReportHostForm(SessionContext session)
+        {
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+
+            Text = "Отчёты";
+            MinimumSize = new System.Drawing.Size(1100, 700);
+            StartPosition = FormStartPosition.CenterParent;
+
+            ThemeManager.Attach(this);
+            BuildUi();
+            WireEvents();
+
+            Shown += async (_, __) => await InitAsync();
+        }
+
+        private void BuildUi()
+        {
+            Controls.Add(_tabs);
+            _tabs.TabPages.AddRange(new[] { _tabSales, _tabPurch, _tabAR, _tabAP, _tabWO });
+
+            _sales = new GridBlock("Обновить", "Экспорт CSV");
+            _purch = new GridBlock("Обновить", "Экспорт CSV");
+            _ar    = new GridBlock("Обновить", "Экспорт CSV");
+            _ap    = new GridBlock("Обновить", "Экспорт CSV");
+            _wo    = new GridBlock("Обновить", "Экспорт CSV");
+
+            _tabSales.Controls.Add(_sales.Host);
+            _tabPurch.Controls.Add(_purch.Host);
+            _tabAR.Controls.Add(_ar.Host);
+            _tabAP.Controls.Add(_ap.Host);
+            _tabWO.Controls.Add(_wo.Host);
+        }
+
+        private void WireEvents()
+        {
+            _sales.BtnRefresh.Click += async (_, __) => await LoadSalesAsync();
+            _purch.BtnRefresh.Click += async (_, __) => await LoadPurchAsync();
+            _ar.BtnRefresh.Click    += async (_, __) => await LoadARAsync();
+            _ap.BtnRefresh.Click    += async (_, __) => await LoadAPAsync();
+            _wo.BtnRefresh.Click    += async (_, __) => await LoadWOAsync();
+
+            _sales.BtnExport.Click += (_, __) => ExportCsv(_sales.Grid);
+            _purch.BtnExport.Click += (_, __) => ExportCsv(_purch.Grid);
+            _ar.BtnExport.Click    += (_, __) => ExportCsv(_ar.Grid);
+            _ap.BtnExport.Click    += (_, __) => ExportCsv(_ap.Grid);
+            _wo.BtnExport.Click    += (_, __) => ExportCsv(_wo.Grid);
+
+            _tabs.SelectedIndexChanged += async (_, __) =>
+            {
+                switch (_tabs.SelectedTab)
+                {
+                    case var t when t == _tabSales: await LoadSalesAsync(); break;
+                    case var t when t == _tabPurch: await LoadPurchAsync(); break;
+                    case var t when t == _tabAR:    await LoadARAsync();    break;
+                    case var t when t == _tabAP:    await LoadAPAsync();    break;
+                    case var t when t == _tabWO:    await LoadWOAsync();    break;
+                }
+            };
+        }
+
+        private async Task InitAsync()
+        {
+            // загрузим первую вкладку, остальные — по запросу пользователя/при переключении
+            await LoadSalesAsync();
+        }
+
+        // ------- loaders (SELECT * FROM views) -------
+        private async Task LoadSalesAsync()
+        {
+            const string sql = @"SELECT * FROM rpt.""vw_Sales"" ORDER BY 1;";
+            await LoadDynamicAsync(_sales.Grid, sql);
+        }
+
+        private async Task LoadPurchAsync()
+        {
+            const string sql = @"SELECT * FROM rpt.""vw_Purchases"" ORDER BY 1;";
+            await LoadDynamicAsync(_purch.Grid, sql);
+        }
+
+        private async Task LoadARAsync()
+        {
+            const string sql = @"SELECT * FROM rpt.""vw_AR_Aging"" ORDER BY 1;";
+            await LoadDynamicAsync(_ar.Grid, sql);
+        }
+
+        private async Task LoadAPAsync()
+        {
+            const string sql = @"SELECT * FROM rpt.""vw_AP_Aging"" ORDER BY 1;";
+            await LoadDynamicAsync(_ap.Grid, sql);
+        }
+
+        private async Task LoadWOAsync()
+        {
+            const string sql = @"SELECT * FROM rpt.""vw_WO_Summary"" ORDER BY 1;";
+            await LoadDynamicAsync(_wo.Grid, sql);
+        }
+
+        private async Task LoadDynamicAsync(DataGridView grid, string sql, object? args = null)
+        {
+            try
+            {
+                grid.AutoGenerateColumns = true;
+                var rows = await _session.Sql.QueryAsync<dynamic>(sql, args);
+                grid.DataSource = rows.ToList(); // список Expando — грид сам построит колонки
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Ошибка загрузки отчёта:\n" + ex.Message, "Отчёты",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        // ------- CSV export from grid -------
+        private void ExportCsv(DataGridView grid)
+        {
+            if (grid.DataSource == null || grid.Columns.Count == 0)
+            {
+                MessageBox.Show("Нет данных для экспорта.", "Экспорт CSV",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            using var sfd = new SaveFileDialog
+            {
+                Filter = "CSV files (*.csv)|*.csv",
+                FileName = _tabs.SelectedTab?.Text?.Replace(' ', '_') + "_" + DateTime.Now:yyyyMMdd + ".csv",
+                OverwritePrompt = true
+            };
+            if (sfd.ShowDialog(this) != DialogResult.OK) return;
+
+            try
+            {
+                var sb = new StringBuilder();
+                // header
+                var visibleCols = grid.Columns.Cast<DataGridViewColumn>().Where(c => c.Visible).OrderBy(c => c.DisplayIndex).ToList();
+                sb.AppendLine(string.Join(";", visibleCols.Select(c => CsvEscape(c.HeaderText))));
+
+                // rows
+                foreach (DataGridViewRow r in grid.Rows)
+                {
+                    if (r.IsNewRow) continue;
+                    var vals = new List<string>(visibleCols.Count);
+                    foreach (var c in visibleCols)
+                    {
+                        var v = r.Cells[c.Index].Value;
+                        vals.Add(CsvEscape(v?.ToString() ?? string.Empty));
+                    }
+                    sb.AppendLine(string.Join(";", vals));
+                }
+
+                File.WriteAllText(sfd.FileName, sb.ToString(), Encoding.UTF8);
+                MessageBox.Show("Экспорт завершён.", "Экспорт CSV",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show("Ошибка экспорта:\n" + ex.Message, "Экспорт CSV",
+                    MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private static string CsvEscape(string s)
+        {
+            bool needQuotes = s.Contains(';') || s.Contains('"') || s.Contains('\n') || s.Contains('\r');
+            if (s.Contains('"')) s = s.Replace("\"", "\"\"");
+            return needQuotes ? $"\"{s}\"" : s;
+        }
+
+        // ------- helper block with grid + toolbar -------
+        private sealed class GridBlock
+        {
+            public Panel Host { get; }
+            public Panel Top { get; }
+            public Button BtnRefresh { get; }
+            public Button BtnExport { get; }
+            public DataGridView Grid { get; }
+
+            public GridBlock(string refreshText, string exportText)
+            {
+                Host = new Panel { Dock = DockStyle.Fill };
+                Top = new Panel { Dock = DockStyle.Top, Height = 48, Padding = new Padding(8) };
+                BtnRefresh = new Button { Text = refreshText, Width = 110 };
+                BtnExport = new Button { Text = exportText, Width = 130 };
+                var bar = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false };
+                bar.Controls.Add(BtnRefresh);
+                bar.Controls.Add(BtnExport);
+                Top.Controls.Add(bar);
+
+                Grid = new DataGridView
+                {
+                    Dock = DockStyle.Fill,
+                    ReadOnly = true,
+                    AllowUserToAddRows = false,
+                    SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+                    MultiSelect = false,
+                    AutoGenerateColumns = true
+                };
+
+                Host.Controls.Add(Grid);
+                Host.Controls.Add(Top);
+            }
+        }
+    }
+}
+

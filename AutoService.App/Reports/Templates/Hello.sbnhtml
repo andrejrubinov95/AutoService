@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>{{ if brand }}{{ brand.AppTitle }}{{ else }}AutoService{{ end }} — печать</title>
+  <style>
+    body { font-family: Segoe UI, Arial; font-size: 12pt; }
+    h1 { margin: 0 0 8px; }
+    small { color: #777; }
+  </style>
+</head>
+<body>
+  <h1>{{ data.Title }}</h1>
+  <small>{{ data.Now }}</small>
+  <p>Тестовый шаблон работает ✅</p>
+</body>
+</html>

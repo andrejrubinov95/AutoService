@@ -1,0 +1,208 @@
+﻿using System;
+using System.Drawing;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using AutoService.Data;
+using MaterialSkin.Controls;
+
+namespace AutoService.App.Forms.WorkOrders
+{
+    /// <summary>
+    /// Мастер выставления счета на базе существующего WorkOrder.
+    /// Требует роль AR (или admin). Запускается из карточки наряда.
+    /// </summary>
+    public sealed class WoInvoiceWizard : MaterialForm
+    {
+        private readonly SessionContext _session;
+        private readonly IArRepository _arRepo;
+
+        private readonly Guid _woId;
+        private readonly Guid _customerId;
+
+        // -------- UI --------
+        private readonly TableLayoutPanel _root = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 3 };
+        private readonly Panel _pHeader = new() { Dock = DockStyle.Top, Height = 88, Padding = new Padding(16) };
+        private readonly Panel _pBody   = new() { Dock = DockStyle.Fill, Padding = new Padding(16) };
+        private readonly Panel _pFooter = new() { Dock = DockStyle.Bottom, Height = 64, Padding = new Padding(12) };
+
+        // Header
+        private readonly MaterialLabel _lblTitle = new() { Text = "Выставление счета по наряду", AutoSize = true };
+        private readonly MaterialLabel _lblWO = new() { Text = "Наряд: —", AutoSize = true };
+
+        // Body — параметры счёта
+        private readonly TextBox _tbInvNumber = new() { Width = 220, PlaceholderText = "Номер (опционально)" };
+        private readonly DateTimePicker _dtInvDate = new() { Format = DateTimePickerFormat.Short, Width = 140 };
+        private readonly TextBox _tbNotes = new() { Width = 420, Height = 60, Multiline = true, PlaceholderText = "Комментарий (опционально)" };
+
+        // Итоги
+        private readonly GroupBox _grpSummary = new() { Text = "Сводка по наряду", Width = 520, Height = 140 };
+        private readonly Label _lblLaborSum = new() { AutoSize = true, Text = "Работы: 0,00" };
+        private readonly Label _lblPartsSum = new() { AutoSize = true, Text = "Запчасти: 0,00" };
+        private readonly Label _lblTaxSum   = new() { AutoSize = true, Text = "Налог: 0,00" };
+        private readonly Label _lblTotal    = new() { AutoSize = true, Font = new Font("Segoe UI Semibold", 11f, FontStyle.Bold), Text = "Итого к оплате: 0,00" };
+
+        // Footer
+        private readonly MaterialButton _btnCreate = new() { Text = "Создать счет", Dock = DockStyle.Right, Width = 160 };
+        private readonly MaterialButton _btnCancel = new() { Text = "Отмена", Dock = DockStyle.Right, Width = 120 };
+
+        // Результат
+        public CustomerInvoiceDto? ResultInvoice { get; private set; }
+
+        public WoInvoiceWizard(SessionContext session, Guid woId, Guid customerId, string? woNumber = null, DateTime? woDate = null)
+        {
+            _session = session ?? throw new ArgumentNullException(nameof(session));
+            _arRepo = new ArRepository(_session.Sql);
+
+            _woId = woId;
+            _customerId = customerId;
+
+            Text = "Мастер: счёт клиенту";
+            MinimumSize = new Size(780, 480);
+            StartPosition = FormStartPosition.CenterParent;
+
+            ThemeManager.Attach(this);
+            BuildLayout();
+
+            if (!string.IsNullOrWhiteSpace(woNumber))
+                _lblWO.Text = $"Наряд: {woNumber}{(woDate.HasValue ? $" от {woDate:dd.MM.yyyy}" : "")}";
+            else
+                _lblWO.Text = $"Наряд: {_woId}";
+
+            Shown += async (_, __) => await LoadSummaryAsync();
+
+            _btnCancel.Click += (_, __) => { DialogResult = DialogResult.Cancel; Close(); };
+            _btnCreate.Click += async (_, __) => await CreateInvoiceAsync();
+        }
+
+        // ---------- UI ----------
+
+        private void BuildLayout()
+        {
+            Controls.Add(_root);
+            _root.Controls.Add(_pHeader);
+            _root.Controls.Add(_pBody);
+            _root.Controls.Add(_pFooter);
+
+            // Header
+            var head = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown };
+            head.Controls.Add(_lblTitle);
+            head.Controls.Add(_lblWO);
+            _pHeader.Controls.Add(head);
+
+            // Body: левая колонка — параметры, справа — сводка
+            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2 };
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 55));
+            body.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 45));
+
+            // Параметры счёта
+            var form = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true };
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+            form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+            void Row(string label, Control ctl)
+            {
+                form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+                form.Controls.Add(new MaterialLabel { Text = label, AutoSize = true, Margin = new Padding(0, 8, 8, 0) });
+                ctl.Margin = new Padding(0, 4, 0, 4);
+                form.Controls.Add(ctl);
+            }
+
+            _dtInvDate.Value = DateTime.Today;
+            Row("Дата счета", _dtInvDate);
+            Row("Номер", _tbInvNumber);
+            Row("Комментарий", _tbNotes);
+
+            // Сводка
+            var sv = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, Padding = new Padding(12) };
+            sv.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            sv.Controls.Add(_lblLaborSum);
+            sv.Controls.Add(_lblPartsSum);
+            sv.Controls.Add(_lblTaxSum);
+            sv.Controls.Add(new Label { Height = 8 });
+            sv.Controls.Add(_lblTotal);
+            _grpSummary.Controls.Add(sv);
+
+            body.Controls.Add(form, 0, 0);
+            body.Controls.Add(_grpSummary, 1, 0);
+            _pBody.Controls.Add(body);
+
+            // Footer
+            _pFooter.Controls.Add(_btnCreate);
+            _pFooter.Controls.Add(_btnCancel);
+        }
+
+        // ---------- Data ----------
+
+        private async Task LoadSummaryAsync()
+        {
+            try
+            {
+                // Посчитаем суммы так же, как это делает ArRepository перед вставкой (только для показа)
+                const string sumsSql = @"
+WITH labor AS (
+  SELECT COALESCE(sum(l.""LineTotal""),0) AS amount,
+         COALESCE(sum( ref.tax_calc(s.""TaxRateID"", l.""LineTotal"") ),0) AS tax
+  FROM doc.""WOLabor"" l
+  JOIN ref.""ServiceOperation"" s ON s.""ServiceID"" = l.""ServiceID""
+  WHERE l.""WOID"" = @WOId
+),
+parts AS (
+  SELECT COALESCE(sum(p.""LineTotal""),0) AS amount,
+         COALESCE(sum( ref.tax_calc(pr.""TaxRateID"", p.""LineTotal"") ),0) AS tax
+  FROM doc.""WOPart"" p
+  JOIN ref.""Part"" pr ON pr.""PartID"" = p.""PartID""
+  WHERE p.""WOID"" = @WOId
+)
+SELECT (labor.amount) AS labor, (parts.amount) AS parts, (labor.tax + parts.tax) AS tax;";
+
+                var row = await _session.Sql.QuerySingleAsync<(decimal labor, decimal parts, decimal tax)>(sumsSql, new { WOId = _woId });
+
+                var total = row.labor + row.parts + row.tax;
+                _lblLaborSum.Text = $"Работы: {row.labor:N2}";
+                _lblPartsSum.Text = $"Запчасти: {row.parts:N2}";
+                _lblTaxSum.Text   = $"Налог: {row.tax:N2}";
+                _lblTotal.Text    = $"Итого к оплате: {total:N2}";
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Ошибка получения сводки по наряду:\n{ex.Message}", "Счёт", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+        }
+
+        private async Task CreateInvoiceAsync()
+        {
+            try
+            {
+                _btnCreate.Enabled = false;
+
+                var dto = new CustomerInvoiceCreate(
+                    CustInvId: null,
+                    CustomerId: _customerId,
+                    WOId: _woId,
+                    InvNumber: string.IsNullOrWhiteSpace(_tbInvNumber.Text) ? null : _tbInvNumber.Text.Trim(),
+                    InvDate: _dtInvDate.Value.Date,
+                    Status: "Open",
+                    Notes: string.IsNullOrWhiteSpace(_tbNotes.Text) ? null : _tbNotes.Text.Trim()
+                );
+
+                var inv = await _arRepo.CreateCustomerInvoiceAsync(dto);
+                ResultInvoice = inv;
+
+                MessageBox.Show($"Счёт создан: {inv.InvNumber} от {inv.InvDate:d}\nСумма: {inv.TotalAmount:N2} (налог {inv.TaxAmount:N2})",
+                    "Счёт", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Не удалось создать счёт:\n{ex.Message}", "Счёт", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
+            finally
+            {
+                _btnCreate.Enabled = true;
+            }
+        }
+    }
+}
+

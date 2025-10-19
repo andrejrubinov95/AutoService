@@ -1,0 +1,21 @@
+@page { margin: 16mm; }
+html, body { font-family: Segoe UI, Roboto, Arial, sans-serif; font-size: 12pt; color: #111; }
+h1, h2, h3 { margin: 0 0 8px 0; }
+h1 { font-size: 20pt; }
+h2 { font-size: 14pt; color: #444; }
+small, .muted { color: #666; }
+hr { border: none; border-top: 1px solid #ddd; margin: 12px 0; }
+
+.header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+.header .brand { font-weight: 600; }
+.header .meta  { text-align: right; }
+
+.table { width: 100%; border-collapse: collapse; }
+.table th, .table td { border: 1px solid #ddd; padding: 6px 8px; }
+.table th { background: #f7f7f7; text-align: left; }
+.text-right { text-align: right; }
+.text-center { text-align: center; }
+
+.signs { margin-top: 24px; display: flex; gap: 24px; }
+.signs .cell { flex: 1; border-top: 1px solid #333; padding-top: 6px; }
+.footer { margin-top: 10px; font-size: 10pt; color: #666; }
