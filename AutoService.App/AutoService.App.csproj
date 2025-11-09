@@ -17,6 +17,8 @@
     <PackageReference Include="Scriban" Version="5.9.1" />
     <None Remove="Reports\Templates\**\*.sbnhtml" />
     <EmbeddedResource Include="Reports\Templates\**\*.sbnhtml" />
+    <None Remove="Reports\Styles\**\*.*" />
+    <EmbeddedResource Include="Reports\Styles\**\*.*" />
   </ItemGroup>
 
   <PropertyGroup>

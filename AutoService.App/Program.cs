@@ -56,17 +56,6 @@ namespace AutoService.App
                     TrustServerCertificate = false,
                     SearchPath = "ref,doc,inv,rpt,audit,public"
                 };
-                ReportApi.Brand = new BrandInfo
-                {
-                    AppTitle = "AutoService",
-                    OrgName = "ООО «Ромашка-Сервис»",
-                    Address = "г. ..., ул. ..., д. 1",
-                    Phone = "+7 (900) 000-00-00",
-                    Email = "info@example.com",
-                    Inn = "7700000000",
-                    Kpp = "770001001"
-                    // LogoBase64 = ... при необходимости
-                };
 
                 var userLabel = $"{login.Result.Username}@{login.Result.Host}:{login.Result.Port}/{login.Result.Database}";
 

@@ -5,19 +5,19 @@ using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using MaterialSkin.Controls;
-
 using AutoService.App.Utils;
+
 namespace AutoService.App.Forms.Sales
 {
     /// <summary>
     /// Оплата клиента: создаёт запись в doc."CustomerPayment"
-    /// и вызывает doc.ar_apply_payment(p_pay => созданный ID) для распределения по счетам.
+    /// и вызывает doc.ar_apply_payment(p_pay uuid) для распределения по счетам.
     /// </summary>
     public sealed class CustomerPaymentForm : MaterialForm
     {
         private readonly SessionContext _session;
         private readonly bool _canEdit;
-        private readonly Guid? _preselectedInvoiceId; // можно открыть из списка счетов
+        private readonly Guid? _preselectedInvoiceId;  // можно открыть из списка счетов
         private readonly Guid? _preselectedCustomerId; // можно открыть от клиента
 
         // ---- UI ----
@@ -34,8 +34,11 @@ namespace AutoService.App.Forms.Sales
         private readonly Panel _pGrid = new() { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 8) };
         private readonly DataGridView _gridInvoices = new()
         {
-            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            AllowUserToAddRows = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            MultiSelect = false,
             AutoGenerateColumns = false
         };
         private readonly BindingSource _bsInv = new();
@@ -44,7 +47,13 @@ namespace AutoService.App.Forms.Sales
         private readonly MaterialButton _btnPost = new() { Text = "Провести оплату", Width = 170 };
         private readonly MaterialButton _btnClose = new() { Text = "Закрыть", Width = 120 };
 
-        // ctor: можно передать счёт или клиента (или ничего)
+        // === Конструкторы ===
+
+        /// <summary>Конструктор, который ожидает код отражения (SessionContext, Guid).</summary>
+        public CustomerPaymentForm(SessionContext session, Guid customerInvoiceId)
+            : this(session, (Guid?)customerInvoiceId, null) { }
+
+        /// <summary>Основной конструктор: можно передать счёт и/или клиента.</summary>
         public CustomerPaymentForm(SessionContext session, Guid? customerInvoiceId = null, Guid? customerId = null)
         {
             _session = session ?? throw new ArgumentNullException(nameof(session));
@@ -153,9 +162,8 @@ namespace AutoService.App.Forms.Sales
 
             if (_preselectedInvoiceId.HasValue)
             {
-                // если пришли из конкретного счёта, подтянем клиента
                 var cid = await TryResolveCustomerByInvoiceAsync(_preselectedInvoiceId.Value);
-                if (cid != null) _cbCustomer.SelectedValue = cid.Value;
+                if (cid.HasValue) _cbCustomer.SelectedValue = cid.Value;
             }
             else if (_preselectedCustomerId.HasValue)
             {
@@ -164,7 +172,6 @@ namespace AutoService.App.Forms.Sales
 
             await LoadCustomerInvoicesAsync();
 
-            // если пришли из счёта — можно подсказать сумму (по желанию можно расширить логикой баланса)
             if (_preselectedInvoiceId.HasValue)
             {
                 var amt = await TryGetInvoiceAmountAsync(_preselectedInvoiceId.Value);
@@ -183,7 +190,6 @@ namespace AutoService.App.Forms.Sales
 
         private async Task LoadPaymentMethodsAsync()
         {
-            // Общие способы оплаты
             const string sql = @"SELECT ""PaymentMethodID"" as PaymentMethodId, ""Name"" FROM ref.""PaymentMethod"" ORDER BY ""Name"";";
             var rows = await _session.Sql.QueryAsync<PayMethodRow>(sql);
             _cbPayMethod.DataSource = rows.ToList();
@@ -196,7 +202,6 @@ namespace AutoService.App.Forms.Sales
             _bsInv.DataSource = Array.Empty<InvoiceRow>();
             if (_cbCustomer.SelectedValue is not Guid cust) return;
 
-            // Показываем последние счета клиента (распределение платежа делает БД)
             const string sql = @"
 SELECT
   ci.""CustomerInvoiceID"" as CustomerInvoiceId,
@@ -243,7 +248,7 @@ LIMIT 200;";
                 return;
             }
 
-            Guid? payMethodId = _cbPayMethod.SelectedValue as Guid?;
+            var payMethodId = _cbPayMethod.SelectedValue is Guid g ? g : (Guid?)null;
             string? notes = string.IsNullOrWhiteSpace(_tbNotes.Text) ? null : _tbNotes.Text.Trim();
 
             if (MessageBox.Show($"Провести оплату клиента на сумму {amt:N2}?", "Оплата клиента",
@@ -252,16 +257,25 @@ LIMIT 200;";
 
             try
             {
-                // 1) Вставляем платёж
+                // 1) Вставляем платёж и сразу получаем его ID.
+                //    Внимание на имена колонок: CustPayID, PayDate.
                 const string ins = @"
 INSERT INTO doc.""CustomerPayment""
-(""CustomerPaymentID"", ""CustomerID"", ""PaymentDate"", ""Amount"", ""PaymentMethodID"", ""Notes"")
+(""CustPayID"", ""CustomerID"", ""PayDate"", ""Amount"", ""PaymentMethodID"", ""Notes"")
 VALUES (gen_random_uuid(), @cust, @dt, @amt, @pm, @notes)
-RETURNING ""CustomerPaymentID"";";
-                var payId = await _session.Sql.QuerySingleAsync<Guid>(ins, new { cust = customerId, dt, amt, pm = payMethodId, notes });
+RETURNING ""CustPayID"";";
 
-                // 2) Зачёт по счетам — БД сама распределит
-                await _session.Sql.ExecuteProcAsync("doc.ar_apply_payment", new { p_pay = payId });
+                var payId = await _session.Sql.QuerySingleAsync<Guid>(ins, new
+                {
+                    cust = customerId,
+                    dt,
+                    amt,
+                    pm = payMethodId,
+                    notes
+                });
+
+                // 2) Это именно ФУНКЦИЯ, вызываем через SELECT, а не как процедуру.
+                await _session.Sql.ExecuteAsync(@"SELECT doc.ar_apply_payment(@p_pay)", new { p_pay = payId });
 
                 MessageBox.Show("Оплата проведена и распределена по счетам.", "Оплата клиента",
                     MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -299,4 +313,3 @@ RETURNING ""CustomerPaymentID"";";
         }
     }
 }
-

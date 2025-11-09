@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using MaterialSkin.Controls;
 
 using AutoService.App.Utils;
+using AutoService.App.Reports; // ReportApi
 
 namespace AutoService.App.Forms.Sales
 {
@@ -16,6 +17,12 @@ namespace AutoService.App.Forms.Sales
         private readonly bool _canEdit;
         private readonly Guid _invoiceId;
 
+        // === PrintPrefs (п.19) ===
+        private readonly PrintPrefs _printPrefs = PrintPrefs.Load();
+        private const string FormKey = "CustomerInvoiceForm";
+        private const string TplA4 = "Invoice_A4";
+        private const string Tpl80 = "Invoice_80mm";
+
         // ---- UI ----
         private readonly MaterialTabControl _tabs = new() { Dock = DockStyle.Fill };
         private readonly TabPage _tabHeader = new() { Text = "Счёт" };
@@ -24,6 +31,12 @@ namespace AutoService.App.Forms.Sales
         private readonly Panel _footer = new() { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(8) };
         private readonly MaterialButton _btnSave = new() { Text = "Сохранить", Width = 120 };
         private readonly MaterialButton _btnClose = new() { Text = "Закрыть", Width = 120 };
+
+        // ---- Печать ----
+        private readonly MaterialButton _btnPrint = new() { Text = "Печать…", Width = 120 };
+        private readonly ContextMenuStrip _menuPrint = new();
+        private readonly ToolStripMenuItem _miPrintA4 = new("A4");
+        private readonly ToolStripMenuItem _miPrint80 = new("80 мм");
 
         // Header
         private readonly TextBox _tbNumber = new() { Width = 160 };
@@ -89,9 +102,14 @@ namespace AutoService.App.Forms.Sales
             };
             _btnClose.Margin = new Padding(8, 8, 0, 8);
             _btnSave.Margin = new Padding(8, 8, 0, 8);
-            btnBar.Controls.AddRange(new Control[] { _btnClose, _btnSave });
+            _btnPrint.Margin = new Padding(8, 8, 0, 8);
+
+            btnBar.Controls.AddRange(new Control[] { _btnClose, _btnSave, _btnPrint });
             _footer.Controls.Add(btnBar);
             Controls.Add(_footer); // добавляем после _tabs, чтобы Dock=Bottom отработал корректно
+
+            // --- контекстное меню печати ---
+            _menuPrint.Items.AddRange(new ToolStripItem[] { _miPrintA4, _miPrint80 });
 
             // --- шапка счёта ---
             var t = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true, Padding = new Padding(16) };
@@ -149,6 +167,29 @@ namespace AutoService.App.Forms.Sales
             _btnClose.Click += (_, __) => Close();
             _btnSave.Click += async (_, __) => await SaveAsync();
 
+            // Кнопка "Печать…": ЛКМ — печатаем последний, ПКМ/CTRL/SHIFT — меню выбора
+            _btnPrint.MouseUp += async (_, e) =>
+            {
+                if (e.Button == MouseButtons.Right || ModifierKeys.HasFlag(Keys.Control) || ModifierKeys.HasFlag(Keys.Shift))
+                {
+                    ShowPrintMenu();
+                    return;
+                }
+
+                var last = _printPrefs.GetLast(FormKey);
+                if (string.IsNullOrWhiteSpace(last))
+                {
+                    ShowPrintMenu();
+                    return;
+                }
+
+                await PrintByTemplateAsync(last);
+            };
+
+            // Пункты меню печати
+            _miPrintA4.Click += async (_, __) => await PrintByTemplateAsync(TplA4);
+            _miPrint80.Click += async (_, __) => await PrintByTemplateAsync(Tpl80);
+
             _lnkWO.LinkClicked += (_, __) =>
             {
                 if (_woId == null) return;
@@ -157,6 +198,36 @@ namespace AutoService.App.Forms.Sales
                 using var frm = (Form)Activator.CreateInstance(t, _session, _woId)!;
                 frm.ShowDialog(this);
             };
+        }
+
+        private void ShowPrintMenu()
+        {
+            var pt = new Point(0, _btnPrint.Height);
+            _menuPrint.Show(_btnPrint, pt);
+        }
+
+        private async Task PrintByTemplateAsync(string template)
+        {
+            try
+            {
+                switch (template)
+                {
+                    case Tpl80:
+                        await ReportApi.ShowInvoice80mmAsync(this, _session, _invoiceId);
+                        _printPrefs.SetLast(FormKey, Tpl80);
+                        break;
+                    case TplA4:
+                    default:
+                        await ReportApi.ShowInvoiceA4Async(this, _session, _invoiceId);
+                        _printPrefs.SetLast(FormKey, TplA4);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"Не удалось сформировать печатную форму:\n{ex.Message}",
+                    "Печать счёта", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
 
         private async Task InitAsync()
@@ -181,15 +252,15 @@ namespace AutoService.App.Forms.Sales
         {
             const string sql = @"
 SELECT
-  ""CustomerInvoiceID""                     AS ""CustomerInvoiceId"",
-  ""InvoiceNumber""                         AS ""InvoiceNumber"",
-  ""InvoiceDate""                           AS ""InvoiceDate"",
-  ""Status""                                AS ""Status"",
-  ""CustomerID""                            AS ""CustomerId"",
-  ""WOID""                                  AS ""WOId"",
+  ""CustomerInvoiceID""                      AS ""CustomerInvoiceId"",
+  ""InvoiceNumber""                          AS ""InvoiceNumber"",
+  ""InvoiceDate""                            AS ""InvoiceDate"",
+  ""Status""                                 AS ""Status"",
+  ""CustomerID""                             AS ""CustomerId"",
+  ""WOID""                                   AS ""WOId"",
   COALESCE(""TotalAmount"",0)::numeric(18,2) AS ""TotalAmount"",
   COALESCE(""TaxAmount"",0)::numeric(18,2)   AS ""TaxAmount"",
-  ""Notes""                                 AS ""Notes""
+  ""Notes""                                  AS ""Notes""
 FROM doc.""CustomerInvoice""
 WHERE ""CustomerInvoiceID""=@id;";
             var row = await _session.Sql.QuerySingleAsync<Hdr>(sql, new { id = _invoiceId });
@@ -249,7 +320,7 @@ FROM doc.""WOLabor"" wl
 JOIN ref.""ServiceOperation"" so ON so.""ServiceID"" = wl.""ServiceID""
 WHERE wl.""WOID""=@wo;";
 
-                // ЛИНИИ ЗАПЧАСТЕЙ (ИСПРАВЛЕНО: p."Name" вместо несуществующего PartName)
+                // ЛИНИИ ЗАПЧАСТЕЙ
                 const string qParts = @"
 SELECT
   'Запчасть'::text                                     AS ""LineType"",

@@ -1,21 +1,435 @@
-@page { margin: 16mm; }
-html, body { font-family: Segoe UI, Roboto, Arial, sans-serif; font-size: 12pt; color: #111; }
-h1, h2, h3 { margin: 0 0 8px 0; }
-h1 { font-size: 20pt; }
-h2 { font-size: 14pt; color: #444; }
-small, .muted { color: #666; }
-hr { border: none; border-top: 1px solid #ddd; margin: 12px 0; }
+/* Styles/print.css — общий стиль печатных форм (A4 и 80mm)
+   Без внешних шрифтов, только системные стеки с хорошей кириллицей. */
 
-.header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
-.header .brand { font-weight: 600; }
-.header .meta  { text-align: right; }
+/* ===== База страницы ===== */
+@page {
+    margin: 12mm;
+}
 
-.table { width: 100%; border-collapse: collapse; }
-.table th, .table td { border: 1px solid #ddd; padding: 6px 8px; }
-.table th { background: #f7f7f7; text-align: left; }
-.text-right { text-align: right; }
-.text-center { text-align: center; }
+* {
+    box-sizing: border-box;
+}
 
-.signs { margin-top: 24px; display: flex; gap: 24px; }
-.signs .cell { flex: 1; border-top: 1px solid #333; padding-top: 6px; }
-.footer { margin-top: 10px; font-size: 10pt; color: #666; }
+html, body {
+    margin: 0;
+    padding: 0;
+}
+
+body {
+    /* Стек системных шрифтов с кириллицей */
+    font-family: -apple-system, "Segoe UI", Tahoma, Arial, "DejaVu Sans", "Noto Sans", "Liberation Sans", sans-serif;
+    font-size: 12pt;
+    line-height: 1.35;
+    color: #111;
+    background: #fff;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+/* В некоторых движках первый элемент страницы может «подрезаться».
+   Дадим крошечную подушку только в печати. */
+@media print {
+    body {
+        padding-top: 2mm;
+    }
+}
+
+/* Центрирование контента на экране (в печати игнорируется) */
+@media screen {
+    .container {
+        max-width: 190mm;
+        margin: 10mm auto;
+    }
+    body.a4 {
+        padding-top: 28px;
+    }
+}
+
+/* Ссылки: в печати убираем «хвосты» URL */
+a, a:visited {
+    color: #111;
+    text-decoration: none;
+}
+
+@media print {
+    a[href]:after {
+        content: "";
+    }
+}
+
+/* ===== Заголовки/текст ===== */
+h1 {
+    font-size: 18pt;
+    font-weight: 600;
+    margin: 0 0 8px;
+}
+
+h2 {
+    font-size: 14pt;
+    font-weight: 600;
+    margin: 16px 0 6px;
+}
+
+h3 {
+    font-size: 12.5pt;
+    font-weight: 600;
+    margin: 12px 0 6px;
+}
+
+.small {
+    font-size: 9pt;
+    color: #555;
+}
+
+.muted {
+    color: #666;
+}
+
+.note {
+    font-size: 10pt;
+    color: #666;
+}
+
+.nowrap {
+    white-space: nowrap;
+}
+
+.right {
+    text-align: right;
+}
+
+.center {
+    text-align: center;
+}
+
+.vtop {
+    vertical-align: top;
+}
+
+.vmid {
+    vertical-align: middle;
+}
+
+.vbot {
+    vertical-align: bottom;
+}
+
+.num {
+    text-align: right;
+}
+
+/* ===== Утилитарные отступы (минимум нужного) ===== */
+.mt-0 {
+    margin-top: 0;
+}
+
+.mb-0 {
+    margin-bottom: 0;
+}
+
+.mt-4 {
+    margin-top: 4px;
+}
+
+.mb-4 {
+    margin-bottom: 4px;
+}
+
+.mt-8 {
+    margin-top: 8px;
+}
+
+.mb-8 {
+    margin-bottom: 8px;
+}
+
+.mt-12 {
+    margin-top: 12px;
+}
+
+.mb-12 {
+    margin-bottom: 12px;
+}
+
+.mt-16 {
+    margin-top: 16px;
+}
+
+.mb-16 {
+    margin-bottom: 16px;
+}
+
+.mt-24 {
+    margin-top: 24px;
+}
+
+.mb-24 {
+    margin-bottom: 24px;
+}
+
+/* ===== Простые колонки ===== */
+.cols {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: nowrap;
+}
+
+.col {
+    flex: 1 1 auto;
+}
+
+.cols .col + .col {
+    margin-left: 12px;
+}
+
+/* ===== Таблицы ===== */
+table {
+    width: 100%;
+    border-collapse: collapse;
+    border-spacing: 0;
+}
+
+th, td {
+    border: 1px solid #cfcfcf;
+    padding: 4px 6px;
+    vertical-align: top;
+}
+
+th {
+    background: #f6f6f6;
+    font-weight: 600;
+}
+
+.table-compact th, .table-compact td {
+    padding: 3px 4px;
+}
+
+.table-clean th, .table-clean td {
+    border: none;
+    padding: 2px 4px;
+}
+
+.striped tbody tr:nth-child(even) td {
+    background: #fcfcfc;
+}
+
+/* Повтор заголовка/футера на каждой странице */
+thead {
+    display: table-header-group;
+}
+
+tfoot {
+    display: table-footer-group;
+}
+
+/* Преднастройки ширины (удобно для числовых колонок) */
+.w-20 {
+    width: 20mm;
+}
+
+.w-25 {
+    width: 25mm;
+}
+
+.w-30 {
+    width: 30mm;
+}
+
+.w-40 {
+    width: 40mm;
+}
+
+.min-120 {
+    min-width: 120px;
+}
+
+/* Cнятие рамок выборочно */
+.border-0, th.border-0, td.border-0,
+.no-border, td.no-border, th.no-border {
+    border: none !important;
+}
+
+/* Лёгкий разделитель */
+.hr {
+    border: 0;
+    border-top: 1px solid #eee;
+    height: 0;
+    margin: 16px 0;
+}
+
+/* ===== Итоги/статусы ===== */
+.block-right {
+    float: right;
+    width: 70mm;
+}
+
+    .block-right .grand {
+        font-size: 14pt;
+        font-weight: 700;
+        margin-top: 6px;
+    }
+
+.paid {
+    color: #0a0;
+    font-weight: 600;
+}
+
+.due {
+    color: #a00;
+    font-weight: 600;
+}
+
+/* ===== Подписи/печати ===== */
+.sign-row {
+    margin-top: 18px;
+}
+
+.sign-box {
+    display: inline-block;
+    min-width: 58mm;
+    margin-right: 16mm;
+}
+
+.sign-line {
+    display: inline-block;
+    border-bottom: 1px solid #000;
+    width: 58mm;
+    height: 0;
+    vertical-align: bottom;
+}
+
+.sign-hint {
+    display: inline-block;
+    font-size: 9pt;
+    color: #666;
+    margin-left: 6px;
+}
+
+.stamp {
+    display: inline-block;
+    min-width: 32mm;
+    min-height: 18mm;
+    border: 1px dashed #888;
+    color: #555;
+    text-align: center;
+    line-height: 18mm;
+}
+
+/* Картинки-логотип/QR */
+.logo {
+    max-height: 28px;
+}
+
+.qr {
+    width: 32mm;
+    height: 32mm;
+    object-fit: contain;
+}
+
+/* ===== Управление разрывами страниц ===== */
+.page-break {
+    page-break-before: always;
+}
+
+.avoid-break-inside {
+    page-break-inside: avoid;
+}
+
+.break-after {
+    page-break-after: always;
+}
+
+@media print {
+    .no-print {
+        display: none !important;
+    }
+}
+
+/* ===== Блок «подвал бренда» ===== */
+.brand-footer {
+    margin-top: 12px;
+}
+
+    .brand-footer .kv {
+        width: 100%;
+    }
+
+        .brand-footer .kv td {
+            border: none;
+            padding: 2px 4px;
+        }
+
+    .brand-footer .sep {
+        color: #bbb;
+        padding: 0 6px;
+    }
+
+/* ===== Чек 80 мм (под термопринтер) ===== */
+/* Поддерживаем оба ваших класса: pos80 и receipt80 */
+.pos80, .receipt80 {
+    width: 72mm; /* полезная ширина печати */
+    margin: 0;
+}
+
+    .pos80 table, .receipt80 table {
+        font-size: 11pt;
+    }
+
+    .pos80 .small, .receipt80 .small {
+        font-size: 8.5pt;
+    }
+
+/* Тонкая моноширинная строка сумм (если нужно точное выравнивание) */
+.mono {
+    font-family: Consolas, "Lucida Console", "Courier New", monospace;
+}
+
+/* ===== Плотная шапка документа ===== */
+.header {
+    margin-bottom: 8px;
+}
+
+    .header .doc-title {
+        font-size: 18pt;
+        font-weight: 600;
+    }
+
+    .header .meta {
+        font-size: 10.5pt;
+        color: #555;
+    }
+
+/* ===== Простая сетка для метаданных ===== */
+.meta-grid {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+    .meta-grid td {
+        border: none;
+        padding: 1px 0;
+    }
+
+    .meta-grid .key {
+        color: #666;
+        width: 28mm;
+    }
+
+    .meta-grid .val {
+        color: #111;
+    }
+
+/* ===== Фикс артефактов печати ===== */
+/* Иногда движок печати добавляет лишний верхний/нижний паддинг в th */
+thead tr th {
+    padding-top: 5px;
+    padding-bottom: 5px;
+}
+/* Не даём утолщаться крайним рамкам */
+table tr > *:first-child {
+    border-left-width: 1px;
+}
+
+table tr > *:last-child {
+    border-right-width: 1px;
+}

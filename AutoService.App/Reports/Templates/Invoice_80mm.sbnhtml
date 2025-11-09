@@ -1,0 +1,46 @@
+﻿{{- # POS 80mm receipt -}}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>{{ data.title }}</title>
+  <style>
+  {{ include 'Styles/print.css' }}
+  </style>
+</head>
+<body class="pos80">
+  <div class="center b">{{ brand.org_name }}</div>
+  <div>Счёт № {{ data.header.number }} от {{ date data.header.date }}</div>
+  {{ if data.header.work_order_number }}<div>Наряд: {{ data.header.work_order_number }}</div>{{ end }}
+  <hr/>
+
+  {{ for l in data.lines }}
+    <div>{{ l.description }}</div>
+    <div class="row">
+      <span>{{ l.type }}</span>
+      <span>{{ n l.qty 'N2' }} × {{ n l.price 'N2' }}</span>
+      <span class="num">{{ n l.amount 'N2' }}</span>
+    </div>
+  {{ end }}
+
+  <hr/>
+  <div>Работы: {{ n data.totals.labor 'N2' }}</div>
+  <div>Запчасти: {{ n data.totals.parts 'N2' }}</div>
+  <div>Налог: {{ n data.totals.tax 'N2' }}</div>
+  <div class="grand">ИТОГО: {{ n data.totals.grand 'N2' }}</div>
+
+  {{ if data.totals.paid }}
+    <div class="paid center">ОПЛАЧЕНО</div>
+  {{ else }}
+    <div class="due center">К ОПЛАТЕ: {{ n data.totals.due 'N2' }}</div>
+  {{ end }}
+
+  {{ if data.payments && data.payments.size > 0 }}
+    <hr/>
+    <div>Платежи:</div>
+    {{ for p in data.payments }}
+      <div>{{ date p.date }} — {{ p.method }} — {{ n p.amount 'N2' }}</div>
+    {{ end }}
+  {{ end }}
+</body>
+</html>

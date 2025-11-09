@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using MaterialSkin.Controls;
 
 using AutoService.App.Utils;
+
 namespace AutoService.App.Forms.Purchase
 {
     public sealed class PoEditorForm : MaterialForm
@@ -20,8 +21,13 @@ namespace AutoService.App.Forms.Purchase
         private readonly TabPage _tabGeneral = new() { Text = "Заказ" };
         private readonly TabPage _tabItems = new() { Text = "Позиции" };
 
-        private readonly Panel _footer = new() { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(8) };
-        private readonly MaterialButton _btnSave = new() { Text = "Сохранить", Width = 120 };
+        private readonly Panel _footer = new()
+        {
+            Dock = DockStyle.Bottom,
+            Height = 64,
+            Padding = new Padding(12)
+        };
+        private readonly MaterialButton _btnSave = new() { Text = "Сохранить", Width = 132 };
         private readonly MaterialButton _btnClose = new() { Text = "Закрыть", Width = 120 };
 
         // General
@@ -34,8 +40,11 @@ namespace AutoService.App.Forms.Purchase
         // Items
         private readonly DataGridView _grid = new()
         {
-            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect, MultiSelect = false,
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            AllowUserToAddRows = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            MultiSelect = false,
             AutoGenerateColumns = false
         };
         private readonly BindingSource _bs = new();
@@ -65,9 +74,23 @@ namespace AutoService.App.Forms.Purchase
             Controls.Add(_tabs);
             _tabs.TabPages.AddRange(new[] { _tabGeneral, _tabItems });
 
-            _footer.Controls.Add(_btnClose);
-            _footer.Controls.Add(_btnSave);
+            var footerBar = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Right,
+                FlowDirection = FlowDirection.RightToLeft,
+                WrapContents = false,
+                AutoSize = false,
+                Height = 40,
+                Padding = new Padding(0),
+                Margin = new Padding(0)
+            };
+            footerBar.Width = _btnClose.Width + _btnSave.Width + 24;
+
+            footerBar.Controls.Add(_btnClose);
+            footerBar.Controls.Add(_btnSave);
+            _footer.Controls.Add(footerBar);
             Controls.Add(_footer);
+            Controls.SetChildIndex(_footer, 0);
 
             // General
             var t = new TableLayoutPanel { Dock = DockStyle.Top, ColumnCount = 2, AutoSize = true, Padding = new Padding(16) };
@@ -82,7 +105,7 @@ namespace AutoService.App.Forms.Purchase
                 t.Controls.Add(ctl);
             }
 
-            _cbStatus.Items.AddRange(new object[] { "Draft", "Ordered", "Received", "Closed" });
+            _cbStatus.Items.AddRange(new object[] { "Draft", "Approved", "Closed" });
 
             Row("Поставщик", _cbSupplier);
             Row("Дата", _dtDate);
@@ -186,6 +209,7 @@ namespace AutoService.App.Forms.Purchase
         // ---------- Data: PO header ----------
         private async Task LoadPoAsync(Guid id)
         {
+            // читаем из VIEW, там есть TotalAmount
             const string sql = @"
 SELECT ""POID"" as POId, ""PONumber"", ""PODate"", ""Status"", ""SupplierID"" as SupplierId, ""Notes"", COALESCE(""TotalAmount"",0) as TotalAmount
 FROM doc.""PurchaseOrder""
@@ -206,7 +230,25 @@ WHERE ""POID""=@id;";
 
             if (_cbSupplier.SelectedValue is not Guid supplierId)
             {
-                MessageBox.Show("Выберите поставщика.", "Закупки", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Выберите поставщика.", "Закупки",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // ❶ Проверяем, что есть привязка db_user → employee
+            var emp = await _session.Sql.QuerySingleOrDefaultAsync<Guid?>(
+                @"SELECT employee_id FROM sec.user_employee WHERE db_user = current_user");
+
+            if (emp is null)
+            {
+                MessageBox.Show(
+                    "Current DB user is not mapped to an employee.\n\n" +
+                    "Run in SQL:\n" +
+                    "  SELECT employeeid, fullname FROM ref.employee;\n" +
+                    "  INSERT INTO sec.user_employee(db_user, employee_id)\n" +
+                    "  VALUES (current_user, '<EMP-GUID>')\n" +
+                    "  ON CONFLICT (db_user) DO UPDATE SET employee_id = EXCLUDED.employee_id;",
+                    "No user→employee mapping", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 return;
             }
 
@@ -216,12 +258,22 @@ WHERE ""POID""=@id;";
 
             if (_poId == null)
             {
+                // ❷ Вставка — в таблицу doc.purchaseorder, передаём @emp
                 const string ins = @"
-INSERT INTO doc.""PurchaseOrder""
-(""POID"", ""PONumber"", ""PODate"", ""Status"", ""SupplierID"", ""Notes"", ""TotalAmount"")
-VALUES (gen_random_uuid(), ('PO-'||to_char(current_date, 'YYMMDD')||'-'||lpad((SELECT count(*)+1 FROM doc.""PurchaseOrder"" WHERE ""PODate""=current_date)::text,3,'0')), @dt, @st, @sup, @notes, 0)
-RETURNING ""POID"";";
-                var id = await _session.Sql.QuerySingleAsync<Guid>(ins, new { dt, st, sup = supplierId, notes });
+INSERT INTO doc.purchaseorder
+(poid, supplierid, createdby_employeeid, ponumber, podate, status, expecteddate, notes)
+VALUES (
+    gen_random_uuid(),
+    @sup,
+    @emp,
+    ('PO-'||to_char(current_date, 'YYMMDD')||'-'||lpad((SELECT count(*)+1 FROM doc.purchaseorder WHERE podate=current_date)::text,3,'0')),
+    @dt,
+    @st,
+    NULL,
+    @notes
+)
+RETURNING poid;";
+                var id = await _session.Sql.QuerySingleAsync<Guid>(ins, new { dt, st, sup = supplierId, notes, emp });
                 _poId = id;
                 MessageBox.Show("Заказ создан.", "Закупки", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 await LoadPoAsync(id);
@@ -229,14 +281,15 @@ RETURNING ""POID"";";
             else
             {
                 const string upd = @"
-UPDATE doc.""PurchaseOrder""
-SET ""PODate""=@dt, ""Status""=@st, ""SupplierID""=@sup, ""Notes""=@notes
-WHERE ""POID""=@id;";
+UPDATE doc.purchaseorder
+SET podate=@dt, status=@st, supplierid=@sup, notes=@notes
+WHERE poid=@id;";
                 await _session.Sql.ExecuteAsync(upd, new { id = _poId, dt, st, sup = supplierId, notes });
                 MessageBox.Show("Сохранено.", "Закупки", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 await LoadPoAsync(_poId.Value);
             }
-            await LoadItemsAsync(); // пересчёт суммы внизу обновится
+
+            await LoadItemsAsync();
         }
 
         // ---------- Data: Items ----------
@@ -246,28 +299,28 @@ WHERE ""POID""=@id;";
 
             const string sql = @"
 SELECT
-  i.""POItemID"" as POItemId,
-  i.""POID""     as POId,
-  i.""LineNo""   as LineNo,
-  i.""PartID""   as PartId,
-  p.""SKU""      as SKU,
-  p.""PartName"" as PartName,
-  i.""QtyOrdered""  as Qty,
-  i.""UnitPrice""   as UnitPrice,
-  (i.""QtyOrdered"" * i.""UnitPrice"")::numeric(18,2) as LineTotal
-FROM doc.""POItem"" i
-JOIN ref.""Part"" p ON p.""PartID"" = i.""PartID""
-WHERE i.""POID""=@id
-ORDER BY i.""LineNo"";";
+  i.poitemid  AS ""POItemId"",
+  i.poid      AS ""POId"",
+  i.lineno    AS ""LineNo"",
+  i.partid    AS ""PartId"",
+  p.""SKU""    AS ""SKU"",
+  p.""Name""   AS ""PartName"",
+  i.qtyordered  AS ""Qty"",
+  i.unitprice   AS ""UnitPrice"",
+  (i.qtyordered * i.unitprice)::numeric(18,2) AS ""LineTotal""
+FROM doc.poitem i
+JOIN ref.""Part"" p ON p.""PartID"" = i.partid
+WHERE i.poid=@id
+ORDER BY i.lineno;";
             var rows = await _session.Sql.QueryAsync<ItemRow>(sql, new { id = _poId });
-            _bs.DataSource = rows.ToList();
+            var list = rows.ToList();
+            _bs.DataSource = list;
 
-            // Обновим сумму в шапке
-            decimal total = rows.Sum(x => x.LineTotal);
-            const string upd = @"UPDATE doc.""PurchaseOrder"" SET ""TotalAmount""=@t WHERE ""POID""=@id;";
-            await _session.Sql.ExecuteAsync(upd, new { id = _poId, t = total });
-
-            _lblInfo.Text = $"{_lblInfo.Text.Split('|')[0].Trim()} | Статус: {(_cbStatus.SelectedItem ?? "Draft")} | Сумма: {total:N2}";
+            // пересчёт суммы (без записи в БД)
+            decimal total = list.Sum(x => x.LineTotal);
+            // Обновим текст внизу (оставляем левую часть без изменения)
+            var left = _lblInfo.Text.Split('|')[0].Trim();
+            _lblInfo.Text = $"{left} | Статус: {(_cbStatus.SelectedItem ?? "Draft")} | Сумма: {total:N2}";
         }
 
         private ItemRow? Current => _bs.Current as ItemRow;
@@ -284,25 +337,20 @@ ORDER BY i.""LineNo"";";
             using var dlg = new PartPickerDialog(_session);
             if (dlg.ShowDialog(this) != DialogResult.OK || dlg.Selected == null) return;
 
-            // Ввод количества/цены
             using var qtyDlg = new QtyPriceDialog();
             if (qtyDlg.ShowDialog(this) != DialogResult.OK) return;
 
-            // Получим максимальный LineNo
-            const string getMax = @"SELECT COALESCE(max(""LineNo""),0) FROM doc.""POItem"" WHERE ""POID""=@id;";
-            var max = await _session.Sql.QuerySingleAsync<int>(getMax, new { id = _poId });
-
             const string ins = @"
-INSERT INTO doc.""POItem"" (""POItemID"", ""POID"", ""LineNo"", ""PartID"", ""QtyOrdered"", ""UnitPrice"")
-VALUES (gen_random_uuid(), @po, @ln, @part, @qty, @price);";
+INSERT INTO doc.poitem (poitemid, poid, partid, qtyordered, unitprice)
+VALUES (gen_random_uuid(), @po, @part, @qty, @price);";
             await _session.Sql.ExecuteAsync(ins, new
             {
                 po = _poId,
-                ln = max + 1,
                 part = dlg.Selected.PartId,
                 qty = qtyDlg.Qty,
                 price = qtyDlg.Price
             });
+
 
             await LoadItemsAsync();
         }
@@ -316,9 +364,9 @@ VALUES (gen_random_uuid(), @po, @ln, @part, @qty, @price);";
             if (qtyDlg.ShowDialog(this) != DialogResult.OK) return;
 
             const string upd = @"
-UPDATE doc.""POItem""
-SET ""QtyOrdered""=@qty, ""UnitPrice""=@price
-WHERE ""POItemID""=@id;";
+UPDATE doc.poitem
+SET qtyordered=@qty, unitprice=@price
+WHERE poitemid=@id;";
             await _session.Sql.ExecuteAsync(upd, new { id = row.POItemId, qty = qtyDlg.Qty, price = qtyDlg.Price });
 
             await LoadItemsAsync();
@@ -329,11 +377,18 @@ WHERE ""POItemID""=@id;";
             if (!_canEdit) return;
             if (Current is not ItemRow row) return;
 
-            if (MessageBox.Show("Удалить позицию?", "Закупки", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            if (MessageBox.Show("Удалить позицию?", "Закупки",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
                 return;
 
-            const string del = @"DELETE FROM doc.""POItem"" WHERE ""POItemID""=@id;";
-            await _session.Sql.ExecuteAsync(del, new { id = row.POItemId });
+            const string del = @"DELETE FROM doc.poitem WHERE poitemid = @id RETURNING 1;";
+            var ok = await _session.Sql.QuerySingleOrDefaultAsync<int?>(del, new { id = row.POItemId });
+            if (ok == null)
+            {
+                MessageBox.Show("Строка не найдена (возможно уже удалена).",
+                    "Закупки", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+
             await LoadItemsAsync();
         }
 
@@ -375,9 +430,9 @@ WHERE ""POItemID""=@id;";
             {
                 string? q = string.IsNullOrWhiteSpace(_q.Text) ? null : _q.Text.Trim();
                 const string sql = @"
-SELECT ""PartID"" as PartId, ""SKU"", ""PartName""
+SELECT ""PartID"" AS ""PartId"", ""SKU"", ""Name"" AS ""PartName""
 FROM ref.""Part""
-WHERE (@q IS NULL OR ""SKU"" ILIKE '%'||@q||'%' OR ""PartName"" ILIKE '%'||@q||'%')
+WHERE (@q IS NULL OR ""SKU"" ILIKE '%'||@q||'%' OR ""Name"" ILIKE '%'||@q||'%')
 ORDER BY ""SKU"";";
                 var rows = await _session.Sql.QueryAsync<PartRow>(sql, new { q });
                 _bs.DataSource = rows.ToList();
@@ -476,4 +531,3 @@ ORDER BY ""SKU"";";
         }
     }
 }
-

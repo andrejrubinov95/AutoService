@@ -1,0 +1,123 @@
+{{- # Invoice A4 -}}
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ data.title }}</title>
+  <style>
+  {{ include 'Styles/print.css' }}
+  /* --- A4-специфика: насильно закрепить семейство шрифтов для всех узлов --- */
+  *, b, strong, th, td, h1, h2, h3, .num {
+    font-family: "Segoe UI", Tahoma, Arial, sans-serif !important;
+  }
+  body { -webkit-font-smoothing: antialiased; }
+  .num { text-align: right; white-space: nowrap; }
+  .block-right { float: right; width: 70mm; }
+  .clearfix::after{content:"";display:block;clear:both;}
+  table.lines { width:100%; border-collapse:collapse; }
+  table.lines th, table.lines td { padding:4px 6px; }
+
+  /* --- Заголовок документа --- */
+  .header { margin: 10px 0 6px; }          /* фикс: отступ сверху */
+  .doc-title { font-size: 18pt; font-weight: 600; margin: 0 0 6px; }
+
+  /* В превью под WebView2 верхняя панель перекрывает первые пиксели — добавим безопасный паддинг только на экране */
+  /* В WebView2 верхняя панель перекрывает ~24–30 px — даём запас */
+  @media screen {
+    body { padding-top: 36px; }   /* при необходимости можно увеличить до 40–44px */
+  }
+
+  h1 { margin: 2mm 0 3mm; } /* не используется, оставлено на будущее */
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="doc-title">{{ data.title }}</div>
+  </div>
+
+  <table class="meta-grid">
+    <tr>
+      <td class="key">Номер:</td>
+      <td class="val">{{ data.header.number }}</td>
+      <td class="key right">Статус:</td>
+      <td class="val right">{{ data.header.status }}</td>
+    </tr>
+    <tr>
+      <td class="key">Дата:</td>
+      <td class="val">{{ date data.header.date }}</td>
+      <td class="key right">Наряд:</td>
+      <td class="val right">
+        {{ if data.header.work_order_number }}{{ data.header.work_order_number }}{{ else }}—{{ end }}
+      </td>
+    </tr>
+    <tr>
+      <td class="key">Орг.:</td>
+      <td class="val" colspan="3">
+        {{ if brand.org_name }}<b>{{ brand.org_name }}</b>{{ end }}
+        {{ if brand.address }} {{ brand.address }}{{ end }}
+        {{ if brand.phone }}; {{ brand.phone }}{{ end }}
+        {{ if brand.email }}; {{ brand.email }}{{ end }}
+        {{ if brand.inn }}; ИНН {{ brand.inn }}{{ if brand.kpp }} / КПП {{ brand.kpp }}{{ end }}{{ end }}
+      </td>
+    </tr>
+  </table>
+
+  <h3>Клиент</h3>
+  <div>{{ data.customer.name }}{{ if data.customer.phone }} — {{ data.customer.phone }}{{ end }}</div>
+  {{ if data.customer.email }}<div>{{ data.customer.email }}</div>{{ end }}
+  {{ if data.customer.address }}<div>{{ data.customer.address }}</div>{{ end }}
+
+  <table class="lines mt-12">
+    <thead>
+      <tr>
+        <th class="min-120">Тип</th>
+        <th>Описание</th>
+        <th class="num w-25">Кол-во</th>
+        <th class="num w-30">Цена</th>
+        <th class="num w-40">Сумма</th>
+      </tr>
+    </thead>
+    <tbody>
+      {{ for l in data.lines }}
+      <tr>
+        <td>{{ l.type }}</td>
+        <td>{{ l.description }}</td>
+        <td class="num">{{ n l.qty 'N2' }}</td>
+        <td class="num">{{ n l.price 'N2' }}</td>
+        <td class="num">{{ n l.amount 'N2' }}</td>
+      </tr>
+      {{ end }}
+    </tbody>
+  </table>
+
+  <div class="totals block-right mt-12">
+    <div><span>Работы:</span> <b>{{ n data.totals.labor 'N2' }}</b></div>
+    <div><span>Запчасти:</span> <b>{{ n data.totals.parts 'N2' }}</b></div>
+    <div><span>Налог:</span> <b>{{ n data.totals.tax 'N2' }}</b></div>
+    <div class="grand"><span>Итого:</span> <b>{{ n data.totals.grand 'N2' }}</b></div>
+
+    {{ if data.totals.paid }}
+      <div class="paid">Оплачено</div>
+    {{ else }}
+      <div class="due">К оплате: {{ n data.totals.due 'N2' }}</div>
+    {{ end }}
+  </div>
+  <div class="clearfix"></div>
+
+  {{ if data.payments && data.payments.size > 0 }}
+    <h3>Платежи</h3>
+    <table class="lines table-compact">
+      <thead><tr><th>Дата</th><th>Метод</th><th class="num">Сумма</th></tr></thead>
+      <tbody>
+        {{ for p in data.payments }}
+        <tr>
+          <td>{{ date p.date }}</td>
+          <td>{{ p.method }}</td>
+          <td class="num">{{ n p.amount 'N2' }}</td>
+        </tr>
+        {{ end }}
+      </tbody>
+    </table>
+  {{ end }}
+</body>
+</html>

@@ -1,11 +1,10 @@
 {
-  "name":        "ООО «АвтоСервис»",
-  "inn":         "7700000000",
-  "kpp":         "770001001",
-  "address":     "123456, г. Краснодар, ул. Примерная, д. 1",
-  "phone":       "+7 (909) 455-89-73",
-  "email":       "i@a-terehov.ru",
-  "logoPath":    null,
-  "director":    "А.К. Терехов",
-  "chiefAccountant": "П.П. Петров"
+  "app_title": "AutoService",
+  "org_name": "ООО «Ромашка-Сервис»",
+  "address": "г. ..., ул. ..., д. 1",
+  "phone": "+7 (900) 000-00-00",
+  "email": "info@example.com",
+  "inn": "7700000000",
+  "kpp": "770001001",
+  "logo_base64": null
 }

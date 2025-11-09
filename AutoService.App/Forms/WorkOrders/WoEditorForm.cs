@@ -9,7 +9,7 @@ using AutoService.Data;
 using MaterialSkin.Controls;
 
 using AutoService.App.Utils;
-using AutoService.App.Reports; // <— для ReportApi
+using AutoService.App.Reports; // ReportApi
 
 namespace AutoService.App.Forms.WorkOrders
 {
@@ -25,6 +25,12 @@ namespace AutoService.App.Forms.WorkOrders
         private string? _woNumber;              // для мастера счёта (заголовок)
         private DateTime? _woDate;              // для мастера счёта (заголовок)
 
+        // === PrintPrefs ===
+        private readonly PrintPrefs _printPrefs = PrintPrefs.Load();
+        private const string FormKey = "WoEditorForm";
+        private const string TplWOA4 = "WO_A4";
+        private const string TplWOGIA4 = "WOGoodsIssue_A4";
+
         // -------------------- UI: Tabs --------------------
         private readonly MaterialTabControl _tabs = new() { Dock = DockStyle.Fill };
         private readonly TabPage _tabGeneral = new() { Text = "Общее" };
@@ -38,7 +44,7 @@ namespace AutoService.App.Forms.WorkOrders
         // Footer buttons
         private readonly Panel _footer = new() { Dock = DockStyle.Bottom, Height = 56, Padding = new Padding(8) };
         private readonly MaterialButton _btnSave = new() { Text = "Сохранить", Dock = DockStyle.Right, Width = 120 };
-        private readonly MaterialButton _btnPrint = new() { Text = "Печать…", Dock = DockStyle.Right, Width = 110 }; // <— Новая кнопка
+        private readonly MaterialButton _btnPrint = new() { Text = "Печать…", Dock = DockStyle.Right, Width = 110 };
         private readonly MaterialButton _btnInvoice = new() { Text = "Счёт…", Dock = DockStyle.Right, Width = 110 };
         private readonly MaterialButton _btnConduct = new() { Text = "Провести", Dock = DockStyle.Right, Width = 120 };
         private readonly MaterialButton _btnUnconduct = new() { Text = "Отменить проведение", Dock = DockStyle.Right, Width = 200 };
@@ -95,6 +101,9 @@ namespace AutoService.App.Forms.WorkOrders
         private readonly TextBox _tbAssNotes = new() { Width = 240, PlaceholderText = "Заметка/роль (опц.)" };
         private readonly MaterialButton _btnAddAss = new() { Text = "Добавить исполнителя", Width = 190 };
 
+        // Печать: контекстное меню
+        private ContextMenuStrip? _printMenu;
+
         // -------------------- ctor --------------------
         public WoEditorForm(SessionContext session, Guid? woId = null)
         {
@@ -128,7 +137,7 @@ namespace AutoService.App.Forms.WorkOrders
             _footer.Controls.Add(_btnUnconduct);
             _footer.Controls.Add(_btnConduct);
             _footer.Controls.Add(_btnInvoice);
-            _footer.Controls.Add(_btnPrint);   // <— добавили
+            _footer.Controls.Add(_btnPrint);
             _footer.Controls.Add(_btnSave);
             Controls.Add(_footer);
 
@@ -243,7 +252,22 @@ namespace AutoService.App.Forms.WorkOrders
             _btnConduct.Click += async (_, __) => await ConductAsync();
             _btnUnconduct.Click += async (_, __) => await UnConductAsync();
             _btnInvoice.Click += async (_, __) => await OpenInvoiceWizardAsync();
-            _btnPrint.Click += async (_, __) => await PrintAsync(); // <— обработчик печати
+
+            // Кнопка "Печать…"
+            _btnPrint.Click += async (_, __) => await HandlePrintClickAsync();
+
+            // ПКМ по кнопке — всегда меню
+            _btnPrint.MouseUp += (_, e) => { if (e.Button == MouseButtons.Right) ShowPrintMenu(); };
+
+            // Alt+Down по кнопке — меню
+            _btnPrint.KeyDown += (_, e) =>
+            {
+                if (e.Alt && e.KeyCode == Keys.Down)
+                {
+                    ShowPrintMenu();
+                    e.Handled = true;
+                }
+            };
 
             _cbCustomer.SelectedIndexChanged += async (_, __) =>
             {
@@ -259,6 +283,109 @@ namespace AutoService.App.Forms.WorkOrders
             _tbLaborSearch.TextChanged += async (_, __) => await LoadLaborListAsync();
             _tbPartSearch.TextChanged += async (_, __) => await LoadInventoryAsync();
             _cbWh.SelectedIndexChanged += async (_, __) => await LoadInventoryAsync();
+        }
+
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+
+            // Контекстное меню печати
+            _printMenu = new ContextMenuStrip();
+
+            _printMenu.Items.Add("Заказ-наряд (A4)", null, async (_, __) =>
+            {
+                if (_woId == null) return;
+                await ReportApi.ShowWorkOrderA4Async(this, _session, _woId.Value);
+                _printPrefs.SetLast(FormKey, TplWOA4);
+            });
+
+            _printMenu.Items.Add("Списание запчастей (A4)", null, async (_, __) =>
+            {
+                if (_woId == null) return;
+                await ReportApi.ShowWOGoodsIssueAsync(this, _session, _woId.Value);
+                _printPrefs.SetLast(FormKey, TplWOGIA4);
+            });
+
+            _printMenu.Items.Add(new ToolStripSeparator());
+
+            // переключатель "Всегда спрашивать"
+            var miAsk = new ToolStripMenuItem("Всегда спрашивать при печати") { CheckOnClick = true, Tag = "ask" };
+            miAsk.CheckedChanged += (_, __) =>
+            {
+                if (miAsk.Checked) { ClearLastPrintChoice(); }
+            };
+            _printMenu.Opening += (_, __) =>
+            {
+                miAsk.Checked = string.IsNullOrWhiteSpace(_printPrefs.GetLast(FormKey));
+            };
+            _printMenu.Items.Add(miAsk);
+
+            _printMenu.Items.Add(new ToolStripSeparator());
+
+            _printMenu.Items.Add("Тестовый шаблон", null, async (_, __) =>
+            {
+                var title = $"Наряд {_woNumber ?? ""} от {(_woDate ?? DateTime.Today):dd.MM.yyyy}";
+                await ReportApi.ShowTemplateAsync(this, "Hello", title, new { title, brand = ReportApi.Brand });
+            });
+
+            // Свяжем с кнопкой (ПКМ по кнопке покажет меню сам)
+            _btnPrint.ContextMenuStrip = _printMenu;
+        }
+
+        private void ShowPrintMenu()
+        {
+            if (_printMenu == null) return;
+            var pt = new Point(0, _btnPrint.Height);
+            _printMenu.Show(_btnPrint, pt);
+        }
+
+        private void ClearLastPrintChoice()
+        {
+            _printPrefs.LastTemplateByForm.Remove(FormKey);
+            _printPrefs.Save();
+        }
+
+        private async Task HandlePrintClickAsync()
+        {
+            if (_woId == null)
+            {
+                MessageBox.Show("Сначала сохраните наряд.", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            // Ctrl + клик — всегда показать меню
+            if ((Control.ModifierKeys & Keys.Control) == Keys.Control)
+            {
+                ShowPrintMenu();
+                return;
+            }
+
+            var last = _printPrefs.GetLast(FormKey);
+            if (!string.IsNullOrWhiteSpace(last))
+            {
+                try
+                {
+                    if (string.Equals(last, TplWOA4, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await ReportApi.ShowWorkOrderA4Async(this, _session, _woId.Value);
+                        return;
+                    }
+                    if (string.Equals(last, TplWOGIA4, StringComparison.OrdinalIgnoreCase))
+                    {
+                        await ReportApi.ShowWOGoodsIssueAsync(this, _session, _woId.Value);
+                        return;
+                    }
+
+                    // неизвестный ключ — падаем в меню
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show($"Ошибка печати: {ex.Message}\nВыберите другой шаблон.", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                }
+            }
+
+            // нет сохранённого или неизвестный/ошибка — показать меню
+            ShowPrintMenu();
         }
 
         // -------------------- Init --------------------
@@ -293,7 +420,7 @@ namespace AutoService.App.Forms.WorkOrders
 
             _btnConduct.Enabled = hasWO;
             _btnUnconduct.Enabled = hasWO;
-            _btnPrint.Enabled = hasWO; // <— печать доступна только для сохранённого наряда
+            _btnPrint.Enabled = hasWO; // печать доступна только для сохранённого наряда
         }
 
         // -------------------- General tab logic --------------------
@@ -373,25 +500,30 @@ WHERE w.""WOID"" = @wo;";
 
                 if (_woId == null)
                 {
-                    var dto = new WoCreate(
-                        WOID: null,
-                        VehicleId: v.VehicleId,
-                        CustomerId: c.CustomerId,
-                        CreatedByEmployeeId: Guid.NewGuid(), // при наличии справочника сотрудников — заменить
-                        WONumber: null,
-                        WODate: DateTime.Today,
-                        Status: _cbStatus.SelectedItem?.ToString(),
-                        MileageAtIn: mileage,
-                        WarrantyFlag: false,
-                        Notes: _tbNotes.Text
-                    );
+                    // >>> Создание нового наряда ЧЕРЕЗ VIEW с INSTEAD OF-триггером
+                    const string sqlIns = @"
+INSERT INTO doc.""WorkOrder"" 
+    (""CustomerID"", ""VehicleID"", ""WODate"", ""Status"", ""MileageAtIn"", ""WarrantyFlag"", ""Notes"")
+VALUES 
+    (@c, @v, @date, @st, @mil, @wflag, @n)
+RETURNING ""WOID"", ""WONumber"", ""WODate"", ""Status"";";
 
-                    var wo = await _woRepo.CreateWOAsync(dto);
-                    _woId = wo.WoId;
-                    _woNumber = wo.WONumber;
-                    _woDate = wo.WODate;
+                    var row = await _session.Sql.QuerySingleAsync<dynamic>(sqlIns, new
+                    {
+                        c = c.CustomerId,
+                        v = v.VehicleId,
+                        date = DateTime.Today,
+                        st = _cbStatus.SelectedItem?.ToString(),
+                        mil = mileage,
+                        wflag = false,
+                        n = _tbNotes.Text
+                    });
 
-                    _lblWOInfo.Text = $"{wo.WONumber} от {wo.WODate:d} | Статус: {wo.Status}";
+                    _woId = (Guid)row.WOID;
+                    _woNumber = (string)row.WONumber;
+                    _woDate = (DateTime)row.WODate;
+
+                    _lblWOInfo.Text = $"{_woNumber} от {_woDate:d} | Статус: {row.Status}";
                     MessageBox.Show("Наряд создан.", "Наряд", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 }
                 else
@@ -502,20 +634,13 @@ ORDER BY ""WOLaborID"";";
             );
 
             await _woRepo.AddPartAsync(dto);
-            await ReloadPartsGridAsync();
+            // В этой вкладке показываем склад, а не строки документа — обновлять нечего
         }
 
         private async Task ReloadPartsGridAsync()
         {
-            if (_woId == null) { _bsParts.DataSource = Array.Empty<object>(); return; }
-
-            const string sql = @"
-SELECT ""WOPartID"" as WOPartId, ""WOID"" as WOId, ""PartID"" as PartId, ""WarehouseID"" as WarehouseId,
-       ""QtyUsed"", ""PricePerUnit"", ""DiscountPct"", ""LineTotal"", ""Notes""
-FROM doc.""WOPart"" WHERE ""WOID""=@wo
-ORDER BY ""WOPartID"";";
-            var rows = await _session.Sql.QueryAsync<WOPartDto>(sql, new { wo = _woId });
-            // список строк наряда можно показать в отдельной вкладке/окне при необходимости
+            // Строки документа по запчастям в этом UI не отображаем.
+            await Task.CompletedTask;
         }
 
         private async Task ReloadLinesAsync()
@@ -539,7 +664,7 @@ ORDER BY ""WOPartID"";";
         {
             if (_woId == null)
             {
-                MessageBox.Show("Сначала сохраните общий раздел (создайте наряд).", "Наряд", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Сначала сохраните наряд.", "Наряд", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
             if (!Guid.TryParse(_tbEmpId.Text.Trim(), out var empId))
@@ -578,13 +703,18 @@ VALUES (gen_random_uuid(), @wo, @emp, @n);";
 
             try
             {
-                await _session.Sql.ExecuteProcAsync("doc.svc_cancel_workorder", new { p_wo = _woId.Value });
+                await _session.Sql.ExecuteAsync(
+                    "SELECT doc.svc_cancel_workorder(@p_wo);",
+                    new { p_wo = _woId!.Value });
+
                 await LoadWorkOrderAsync(_woId.Value);
-                MessageBox.Show("Проведение отменено.", "Наряд", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Проведение отменено.", "Наряд",
+                    MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show($"Не удалось отменить проведение:\n{ex.Message}", "Наряд", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Не удалось отменить проведение:\n" + ex.Message,
+                    "Наряд", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
 
@@ -614,56 +744,6 @@ VALUES (gen_random_uuid(), @wo, @emp, @n);";
                     "Счёт", MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             await Task.CompletedTask;
-        }
-
-        // -------------------- Печать (Hello шаблон) --------------------
-        private sealed class RowVM
-        {
-            public string Name { get; set; } = "";
-            public decimal Qty { get; set; }
-            public decimal Total { get; set; }
-        }
-
-        private async Task PrintAsync()
-        {
-            if (_woId == null)
-            {
-                MessageBox.Show("Сначала сохраните наряд.", "Печать",
-                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
-                return;
-            }
-
-            try
-            {
-                const string qLabor = @"
-SELECT so.""Name"" as ""Name"",
-       wl.""QtyHours""::numeric(18,2) as ""Qty"",
-       wl.""LineTotal""::numeric(18,2) as ""Total""
-FROM doc.""WOLabor"" wl
-JOIN ref.""ServiceOperation"" so ON so.""ServiceID"" = wl.""ServiceID""
-WHERE wl.""WOID""=@wo";
-
-                const string qParts = @"
-SELECT p.""Name"" as ""Name"",
-       wp.""QtyUsed""::numeric(18,2) as ""Qty"",
-       wp.""LineTotal""::numeric(18,2) as ""Total""
-FROM doc.""WOPart"" wp
-JOIN ref.""Part"" p ON p.""PartID"" = wp.""PartID""
-WHERE wp.""WOID""=@wo";
-
-                var labor = await _session.Sql.QueryAsync<RowVM>(qLabor, new { wo = _woId });
-                var parts = await _session.Sql.QueryAsync<RowVM>(qParts, new { wo = _woId });
-                var rows = labor.Concat(parts).ToList();
-
-                var title = $"Наряд {_woNumber ?? ""} от {(_woDate ?? DateTime.Today):dd.MM.yyyy}";
-                // <-- добавили Title (с заглавной буквы)
-                await ReportApi.ShowTemplateAsync(this, "Hello", title, new { Title = title, title, rows });
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show($"Не удалось сформировать отчёт:\n{ex.Message}",
-                    "Печать", MessageBoxButtons.OK, MessageBoxIcon.Error);
-            }
         }
 
         // -------------------- Вспомогательные диалоги --------------------
@@ -718,6 +798,7 @@ WHERE wp.""WOID""=@wo";
                     Close();
                 }
             }
+
         }
     }
 }

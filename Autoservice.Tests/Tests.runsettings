@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RunSettings>
+  <RunConfiguration>
+    <EnvironmentVariables>
+      <TEST_DB_CONNSTRING_ADMIN>Host=localhost;Port=5433;Database=autoservice;Username=postgres;Password=123;Pooling=true;Include Error Detail=true;Timeout=15;Command Timeout=60</TEST_DB_CONNSTRING_ADMIN>
+      <TEST_DB_CONNSTRING_UMARIA>Host=localhost;Port=5433;Database=autoservice;Username=u_maria;Password=maria;Pooling=true;Include Error Detail=true;Timeout=15;Command Timeout=60</TEST_DB_CONNSTRING_UMARIA>
+    </EnvironmentVariables>
+    <!-- чтобы не было гонок, раз у нас одна БД -->
+    <DisableAppDomain>true</DisableAppDomain>
+  </RunConfiguration>
+</RunSettings>

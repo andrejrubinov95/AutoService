@@ -1,0 +1,125 @@
+{{- # Work Order A4 -}}
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>{{ data.title }}</title>
+  <style>
+  {{ include 'Styles/print.css' }}
+  </style>
+</head>
+<body class="a4">
+  <div class="container">
+
+    <!-- Заголовок -->
+    <div class="header">
+      <div class="doc-title">Заказ-наряд {{ data.header.number }} от {{ date data.header.date }}</div>
+
+      <table class="meta-grid">
+        <tr>
+          <td class="key">Клиент:</td>
+          <td class="val">
+            {{ data.customer.name }}
+            {{ if data.customer.phone }} — {{ data.customer.phone }}{{ end }}
+            {{ if data.customer.email }} — {{ data.customer.email }}{{ end }}
+          </td>
+
+          <td class="key right">Статус:</td>
+          <td class="val right">{{ data.header.status }}</td>
+        </tr>
+        <tr>
+          <td class="key">Автомобиль:</td>
+          <td class="val">
+            {{ if data.vehicle.make }}{{ data.vehicle.make }} {{ end }}
+            {{ if data.vehicle.model }}{{ data.vehicle.model }} {{ end }}
+            {{ if data.vehicle.year }}{{ data.vehicle.year }}{{ end }}
+          </td>
+
+          <td class="key right">VIN/Госномер:</td>
+          <td class="val right">
+            {{ if data.vehicle.vin }}{{ data.vehicle.vin }}{{ end }}
+            {{ if data.vehicle.plate }}, {{ data.vehicle.plate }}{{ end }}
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <!-- Работы -->
+    <h3>Работы</h3>
+    <table class="table-compact">
+      <thead>
+        <tr>
+          <th>Операция</th>
+          <th class="w-30 right">Часы</th>
+          <th class="w-40 right">Ставка</th>
+          <th class="w-40 right">Сумма</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ if data.labor && data.labor.size > 0 }}
+          {{ for l in data.labor }}
+          <tr>
+            <td>{{ l.operation }}</td>
+            <td class="right">{{ n l.hours 'N2' }}</td>
+            <td class="right">{{ n l.rate  'N2' }}</td>
+            <td class="right">{{ n l.amount 'N2' }}</td>
+          </tr>
+          {{ end }}
+        {{ else }}
+          <tr><td colspan="4" class="muted">Нет работ.</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+
+    <!-- Запчасти -->
+    <h3 class="mt-16">Запчасти</h3>
+    <table class="table-compact">
+      <thead>
+        <tr>
+          <th class="min-120">Артикул</th>
+          <th>Наименование</th>
+          <th class="w-30 right">Кол-во</th>
+          <th class="w-40 right">Цена</th>
+          <th class="w-40 right">Сумма</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ if data.parts && data.parts.size > 0 }}
+          {{ for p in data.parts }}
+          <tr>
+            <td>{{ p.sku }}</td>
+            <td>{{ p.name }}</td>
+            <td class="right">{{ n p.qty   'N2' }}</td>
+            <td class="right">{{ n p.price 'N2' }}</td>
+            <td class="right">{{ n p.amount 'N2' }}</td>
+          </tr>
+          {{ end }}
+        {{ else }}
+          <tr><td colspan="5" class="muted">Нет запчастей.</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+
+    <!-- Итоги -->
+    <div class="block-right mt-12">
+      <div><span>Итого работы:</span> <b>{{ n data.totals.labor 'N2' }}</b></div>
+      <div><span>Итого запчасти:</span> <b>{{ n data.totals.parts 'N2' }}</b></div>
+      <div><span>Налог:</span> <b>{{ n data.totals.tax 'N2' }}</b></div>
+      <div class="grand"><span>Итого к оплате:</span> <b>{{ n data.totals.grand 'N2' }}</b></div>
+    </div>
+
+    <!-- Подвал бренда -->
+    <div class="brand-footer small muted">
+      <table class="kv">
+        <tr>
+          {{ if brand.inn }}<td>ИНН {{ brand.inn }}</td>{{ end }}
+          {{ if brand.kpp }}<td class="sep">|</td><td>КПП {{ brand.kpp }}</td>{{ end }}
+          {{ if brand.phone }}<td class="sep">|</td><td>тел. {{ brand.phone }}</td>{{ end }}
+          {{ if brand.email }}<td class="sep">|</td><td>e-mail {{ brand.email }}</td>{{ end }}
+        </tr>
+      </table>
+    </div>
+
+  </div>
+</body>
+</html>

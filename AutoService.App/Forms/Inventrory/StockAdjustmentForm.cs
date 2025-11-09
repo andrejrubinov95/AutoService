@@ -7,6 +7,7 @@ using System.Windows.Forms;
 using MaterialSkin.Controls;
 
 using AutoService.App.Utils;
+
 namespace AutoService.App.Forms.Inventory
 {
     public sealed class StockAdjustmentForm : MaterialForm
@@ -17,9 +18,9 @@ namespace AutoService.App.Forms.Inventory
 
         // --- UI ---
         private readonly TableLayoutPanel _root = new() { Dock = DockStyle.Fill, ColumnCount = 1 };
-        private readonly Panel _pHeader = new() { Dock = DockStyle.Top, Height = 76, Padding = new Padding(16) };
-        private readonly Panel _pBody   = new() { Dock = DockStyle.Fill, Padding = new Padding(16) };
-        private readonly Panel _pFooter = new() { Dock = DockStyle.Bottom, Height = 64, Padding = new Padding(12) };
+        private readonly Panel _pHeader = new() { Dock = DockStyle.Top, Padding = new Padding(16, 16, 16, 8), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        private readonly Panel _pBody = new() { Dock = DockStyle.Fill, Padding = new Padding(16, 0, 16, 0) };
+        private readonly Panel _pFooter = new() { Dock = DockStyle.Bottom, Padding = new Padding(12) };
 
         private readonly MaterialLabel _lblTitle = new() { Text = "Корректировка склада (ADJ)", AutoSize = true };
 
@@ -31,8 +32,11 @@ namespace AutoService.App.Forms.Inventory
         private readonly Button _btnFind = new() { Text = "Найти", Width = 90 };
         private readonly DataGridView _gridParts = new()
         {
-            Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false,
-            SelectionMode = DataGridViewSelectionMode.FullRowSelect, AutoGenerateColumns = false, Height = 180
+            Dock = DockStyle.Fill,
+            ReadOnly = true,
+            AllowUserToAddRows = false,
+            SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+            AutoGenerateColumns = false
         };
         private readonly BindingSource _bsParts = new();
 
@@ -58,6 +62,8 @@ namespace AutoService.App.Forms.Inventory
             Text = "Склад — корректировка (ADJ)";
             MinimumSize = new Size(900, 620);
             StartPosition = FormStartPosition.CenterParent;
+            AcceptButton = _btnPost;
+            CancelButton = _btnClose;
 
             ThemeManager.Attach(this);
             BuildUi();
@@ -74,20 +80,37 @@ namespace AutoService.App.Forms.Inventory
             _root.Controls.Add(_pFooter);
 
             // Header
-            var head = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false };
+            var head = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                FlowDirection = FlowDirection.TopDown,
+                WrapContents = false,
+                AutoSize = true
+            };
             head.Controls.Add(_lblTitle);
             _pHeader.Controls.Add(head);
 
-            // Body layout
-            var body = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1 };
-            body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // фильтры
-            body.RowStyles.Add(new RowStyle(SizeType.Absolute, 200)); // грид
-            body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // текущий остаток
-            body.RowStyles.Add(new RowStyle(SizeType.AutoSize)); // ввод
+            // --- Body layout ---
+            var body = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 1,
+                RowCount = 4
+            };
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // фильтры
+            body.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // грид заполняет оставшееся
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // текущий остаток
+            body.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // ввод
             _pBody.Controls.Add(body);
 
             // Фильтры (склад + поиск)
-            var pFilter = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 44, Padding = new Padding(0, 0, 0, 6) };
+            var pFilter = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                Padding = new Padding(0, 8, 0, 6),
+                WrapContents = false
+            };
             pFilter.Controls.Add(new MaterialLabel { Text = "Склад:", AutoSize = true, Margin = new Padding(0, 10, 8, 0) });
             pFilter.Controls.Add(_cbWh);
             pFilter.Controls.Add(_tbSearch);
@@ -103,11 +126,22 @@ namespace AutoService.App.Forms.Inventory
             _gridParts.Columns.Add(new DataGridViewTextBoxColumn { DataPropertyName = "QtyAvailable", HeaderText = "Доступно", Width = 100, DefaultCellStyle = new DataGridViewCellStyle { Alignment = DataGridViewContentAlignment.MiddleRight, Format = "N2" } });
 
             // Текущий остаток
-            var pCurrent = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 28, Padding = new Padding(0, 6, 0, 6) };
+            var pCurrent = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                Padding = new Padding(0, 6, 0, 0)
+            };
             pCurrent.Controls.Add(_lblCurrent);
 
             // Ввод корректировки
-            var pInput = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 56, Padding = new Padding(0, 8, 0, 0) };
+            var pInput = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                AutoSize = true,
+                Padding = new Padding(0, 8, 0, 8),
+                WrapContents = false
+            };
             pInput.Controls.Add(new MaterialLabel { Text = "Количество (±):", AutoSize = true, Margin = new Padding(0, 10, 8, 0) });
             pInput.Controls.Add(_numQty);
             pInput.Controls.Add(new MaterialLabel { Text = "Цена за ед.:", AutoSize = true, Margin = new Padding(16, 10, 8, 0) });
@@ -119,11 +153,25 @@ namespace AutoService.App.Forms.Inventory
             body.Controls.Add(pCurrent, 0, 2);
             body.Controls.Add(pInput, 0, 3);
 
-            // Footer
-            var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, FlowDirection = FlowDirection.RightToLeft, Width = 280 };
-            buttons.Controls.Add(_btnClose);
-            buttons.Controls.Add(_btnPost);
-            _pFooter.Controls.Add(buttons);
+            // --- Footer (надежная верстка кнопок) ---
+            var tl = new TableLayoutPanel
+            {
+                Dock = DockStyle.Fill,
+                ColumnCount = 3,
+                RowCount = 1
+            };
+            tl.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // пружина
+            tl.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Провести
+            tl.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));     // Закрыть
+
+            _btnPost.Margin = new Padding(0, 0, 8, 0);
+            _btnClose.Margin = new Padding(0);
+
+            tl.Controls.Add(new Panel { Dock = DockStyle.Fill }, 0, 0);
+            tl.Controls.Add(_btnPost, 1, 0);
+            tl.Controls.Add(_btnClose, 2, 0);
+
+            _pFooter.Controls.Add(tl);
         }
 
         private void WireEvents()
@@ -239,7 +287,7 @@ ORDER BY s.""WarehouseCode"", s.""SKU"";";
                 MessageBox.Show("Количество не может быть 0.", "Корректировка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
-            var price = _numPrice.Value; // для отчётности; для списаний можно оставить 0
+            var price = _numPrice.Value;
 
             var confirm = MessageBox.Show(
                 $"Провести ADJ для {Current.SKU} ({Current.PartName})\n" +
@@ -253,18 +301,18 @@ ORDER BY s.""WarehouseCode"", s.""SKU"";";
             {
                 const string ins = @"
 INSERT INTO inv.""StockMovement""
-(""StockMoveID"", ""WarehouseID"", ""PartID"", ""MoveType"", ""Qty"", ""UnitPrice"", ""SourceDocType"", ""SourceDocID"", ""MoveDate"")
-VALUES (gen_random_uuid(), @Wh, @Part, 'ADJ', @Qty, @Price, 'ManualADJ', NULL, now());";
+(""StockMoveID"", ""WarehouseID"", ""PartID"", ""MoveType"", ""Qty"", ""UnitPrice"",
+ ""MoveDateTime"", ""SourceDocType"", ""SourceDocID"", ""Notes"")
+VALUES (gen_random_uuid(), @Wh, @Part, 'ADJ', @Qty, @Price,
+        now(), 'ManualADJ', NULL, @Notes);";
                 await _session.Sql.ExecuteAsync(ins, new
                 {
                     Wh = wh,
                     Part = Current.PartId,
                     Qty = qty,
-                    Price = price
+                    Price = price,
+                    Notes = _tbNotes.Text
                 });
-
-                MessageBox.Show("Корректировка проведена.", "Склад", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                await LoadPartsAsync(); // обновим остатки
             }
             catch (Exception ex)
             {
@@ -292,4 +340,3 @@ VALUES (gen_random_uuid(), @Wh, @Part, 'ADJ', @Qty, @Price, 'ManualADJ', NULL, n
         }
     }
 }
-

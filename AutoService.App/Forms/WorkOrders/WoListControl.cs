@@ -26,6 +26,9 @@ namespace AutoService.App.Forms.WorkOrders
         private readonly Button _btnRefresh = new PrimaryButton { Text = "Обновить", Width = 110, Margin = new Padding(12, 8, 8, 8) };
         private readonly Button _btnExport = new PrimaryButton { Text = "Экспорт CSV", Width = 120, Margin = new Padding(4, 8, 8, 8) };
         private readonly Button _btnToday = new PrimaryButton { Text = "Сегодня", Width = 90, Margin = new Padding(4, 8, 8, 8) };
+        private readonly Button _btnNew = new PrimaryButton { Text = "Создать", Width = 100, Margin = new Padding(12, 8, 8, 8) };
+        private readonly Button _btnOpen = new PrimaryButton { Text = "Открыть", Width = 100, Margin = new Padding(4, 8, 8, 8) };
+
 
         private readonly DataGridView _grid = new()
         {
@@ -92,6 +95,15 @@ namespace AutoService.App.Forms.WorkOrders
 
             _grid.CellDoubleClick += (_, __) => RaiseChosen();
             _grid.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.Handled = true; RaiseChosen(); } };
+            _btnNew.Click += (_, __) => OpenNew();
+            _btnOpen.Click += (_, __) => OpenSelected();
+
+            this.KeyDown += (_, e) =>
+            {
+                if (e.Control && e.KeyCode == Keys.N) { OpenNew(); e.Handled = true; }
+                if (e.KeyCode == Keys.Enter) { OpenSelected(); e.Handled = true; }
+            };
+
 
             // стартовая загрузка
             _ = LoadDataAsync();
@@ -120,6 +132,8 @@ namespace AutoService.App.Forms.WorkOrders
             flow.Controls.Add(_btnRefresh);
             flow.Controls.Add(_btnExport);
             flow.Controls.Add(_btnToday);
+            flow.Controls.Add(_btnNew);
+            flow.Controls.Add(_btnOpen);
 
             _top.Controls.Add(flow);
         }
@@ -238,5 +252,21 @@ ORDER BY w.""WODate"" DESC, w.""WONumber"" DESC;";
                     MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+
+        private async void OpenNew()
+        {
+            using var dlg = new AutoService.App.Forms.WorkOrders.WoEditorForm(_session);
+            dlg.ShowDialog(FindForm());
+            await LoadDataAsync();
+        }
+
+        private async void OpenSelected()
+        {
+            if (_bs.Current is not WoRow row) return;
+            using var dlg = new AutoService.App.Forms.WorkOrders.WoEditorForm(_session, row.WOID);
+            dlg.ShowDialog(FindForm());
+            await LoadDataAsync();
+        }
+
     }
 }

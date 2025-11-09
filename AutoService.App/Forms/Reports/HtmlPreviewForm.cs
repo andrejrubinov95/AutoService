@@ -5,16 +5,16 @@ using System.Windows.Forms;
 
 namespace AutoService.App.Reports
 {
-    /// Простое окно предпросмотра HTML (WebBrowser без сторонних зависимостей).
+    /// Простое окно предпросмотра HTML (на базе WebBrowser).
     public sealed class HtmlPreviewForm : Form
     {
-        private readonly WebBrowser _browser = new() { Dock = DockStyle.Fill };
+        private readonly WebBrowser _browser;
 
         public HtmlPreviewForm(string title, string html)
         {
             Text = string.IsNullOrWhiteSpace(title) ? "Отчёт" : title;
             StartPosition = FormStartPosition.CenterParent;
-            Width = 900;
+            Width = 1000;
             Height = 700;
 
             var bar = new ToolStrip { GripStyle = ToolStripGripStyle.Hidden, Dock = DockStyle.Top };
@@ -22,9 +22,15 @@ namespace AutoService.App.Reports
             var btnSave = new ToolStripButton("Сохранить HTML…");
             bar.Items.Add(btnPrint);
             bar.Items.Add(btnSave);
-
-            Controls.Add(_browser);
             Controls.Add(bar);
+
+            _browser = new WebBrowser
+            {
+                Dock = DockStyle.Fill,
+                AllowWebBrowserDrop = false,
+                ScriptErrorsSuppressed = true
+            };
+            Controls.Add(_browser);
 
             _browser.DocumentText = string.IsNullOrWhiteSpace(html)
                 ? "<html><body><i>Нет данных</i></body></html>"
@@ -50,10 +56,27 @@ namespace AutoService.App.Reports
             return string.IsNullOrWhiteSpace(s) ? "report" : s;
         }
 
+        /// Показ формы **гарантированно в UI-потоке**.
         public static Task ShowAsync(IWin32Window owner, string title, string html)
         {
-            using var f = new HtmlPreviewForm(title, html);
-            f.ShowDialog(owner);
+            if (owner is Control ctrl && ctrl.InvokeRequired)
+            {
+                var tcs = new TaskCompletionSource<object?>();
+                ctrl.BeginInvoke(new MethodInvoker(() =>
+                {
+                    try
+                    {
+                        using var f = new HtmlPreviewForm(title, html);
+                        f.ShowDialog(ctrl);
+                        tcs.SetResult(null);
+                    }
+                    catch (Exception ex) { tcs.SetException(ex); }
+                }));
+                return tcs.Task;
+            }
+
+            using var form = new HtmlPreviewForm(title, html);
+            form.ShowDialog(owner);
             return Task.CompletedTask;
         }
     }

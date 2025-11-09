@@ -1,0 +1,90 @@
+{{- # WOGoodsIssue_A4.sbnhtml — Списание запчастей по наряду (A4) -}}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>{{ data.title }}</title>
+  <style>
+    {{ include 'Styles/print.css' }}
+    /* Небольшие локальные стили под этот бланк */
+    @media screen { body.a4 { padding-top: 28px; } } /* не прятать верх строкой меню */
+    .doc-title { font-size: 18pt; font-weight: 600; margin: 0 0 6px; }
+  </style>
+</head>
+<body class="a4">
+  <div class="container">
+
+    <div class="header">
+      <div class="doc-title">{{ data.title }}</div>
+
+      <table class="meta-grid">
+        <tr>
+          <td class="key">Наряд:</td>
+          <td class="val">{{ data.wo_number }}</td>
+
+          <td class="key right">Дата:</td>
+          <td class="val right">{{ date data.date }}</td>
+        </tr>
+        <tr>
+          <td class="key">Склад:</td>
+          <td class="val" colspan="3">{{ data.warehouse }}</td>
+        </tr>
+      </table>
+    </div>
+
+    <h3>Состав списания</h3>
+    <table class="table-compact">
+      <thead>
+        <tr>
+          <th style="width:120px">Артикул</th>
+          <th>Наименование</th>
+          <th style="width:70px">Ед.</th>
+          <th class="right w-25">Кол-во</th>
+          <th class="right w-30">Цена</th>
+          <th class="right w-40">Сумма</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{ if data.parts && data.parts.size > 0 }}
+          {{ for p in data.parts }}
+          <tr>
+            <td class="nowrap">{{ p.sku }}</td>
+            <td>{{ p.name }}</td>
+            <td class="nowrap">{{ p.unit ?? "шт." }}</td>
+            <td class="right">{{ n p.qty 'N2' }}</td>
+            <td class="right">{{ n p.price 'N2' }}</td>
+            <td class="right">{{ n p.amount 'N2' }}</td>
+          </tr>
+          {{ end }}
+        {{ else }}
+          <tr><td colspan="6" class="muted">Нет позиций для списания.</td></tr>
+        {{ end }}
+      </tbody>
+    </table>
+
+    <div class="sign-row" style="margin-top:18px">
+      <div class="sign-box">
+        <div class="small muted">Кладовщик</div>
+        <span class="sign-line"></span>
+      </div>
+      <div class="sign-box">
+        <div class="small muted">Механик</div>
+        <span class="sign-line"></span>
+      </div>
+    </div>
+
+    <!-- Подвал бренда (как в WO_A4) -->
+    <div class="brand-footer small muted">
+      <table class="kv">
+        <tr>
+          {{ if brand.inn }}<td>ИНН {{ brand.inn }}</td>{{ end }}
+          {{ if brand.kpp }}<td class="sep">|</td><td>КПП {{ brand.kpp }}</td>{{ end }}
+          {{ if brand.phone }}<td class="sep">|</td><td>тел. {{ brand.phone }}</td>{{ end }}
+          {{ if brand.email }}<td class="sep">|</td><td>e-mail {{ brand.email }}</td>{{ end }}
+        </tr>
+      </table>
+    </div>
+
+  </div>
+</body>
+</html>

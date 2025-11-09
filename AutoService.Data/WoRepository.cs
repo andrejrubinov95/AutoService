@@ -133,7 +133,7 @@ RETURNING
 
         /// <summary>Проводит заказ-наряд (хранимая процедура в БД).</summary>
         public Task ConductWOAsync(Guid woId, CancellationToken ct = default)
-            => _sql.ExecuteProcAsync("doc.svc_conduct_workorder", new { p_wo = woId }, ct: ct);
+            => _sql.ExecuteAsync(@"SELECT doc.svc_conduct_workorder(@p_wo)", new { p_wo = woId }, ct: ct);
     }
 
     // ================= DTO (POCO) =================
